@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تنبيه سيارتي</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,sans-serif}
+body{margin:0;background:#e9ecef;color:#1f2933}
+header{background:#1f2933;color:#ffc400;padding:16px;font-size:22px;font-weight:bold;border-bottom:5px solid #ffc400}
+main{max-width:500px;margin:auto;padding:14px}
+input,button{width:100%;font-size:18px;padding:13px;margin-top:10px;border-radius:10px;border:1px solid #bbc}
+button{background:#ffc400;border:0;font-weight:bold;color:#1f2933}
+.card{background:#fff;border:2px solid #1f2933;border-radius:12px;padding:14px;margin-bottom:12px;overflow-wrap:anywhere}
+.code{font-size:20px;direction:ltr;text-align:center;font-weight:bold}
+#qr{display:flex;justify-content:center;margin-top:12px}
+</style>
+</head>
+<body>
+<header>🚗 تنبيه سيارتي</header>
+<main id="app"></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const app = document.getElementById('app');
+function el(tag, props = {}, ...kids){
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids); return e;
+}
+const card = (...k) => el('div', {className:'card'}, ...k);
+
+async function notify(code, message, button){
+  button.disabled = true;
+  try{
+    const r = await fetch('https://ntfy.sh/', {method:'POST',
+      body: JSON.stringify({topic: code, title: 'تنبيه سيارتك', message, priority: 5, tags: ['car']})});
+    if(!r.ok) throw new Error(r.status);
+    alert('تم إرسال التنبيه لصاحب السيارة');
+  }catch(e){ alert('لم يُرسل التنبيه، تأكد من الإنترنت وحاول بعد دقيقة'); }
+  setTimeout(() => button.disabled = false, 30000);
+}
+
+// صفحة الشخص الذي يمسح الباركود
+function visitor(code, car){
+  const msg = (text) => el('button', {textContent: text, onclick: e => notify(code, `${car}: ${text}`, e.target)});
+  const own = el('input', {placeholder:'أو اكتب رسالة أخرى', maxLength: 200});
+  app.replaceChildren(card(el('b', {textContent:'تنبيه صاحب السيارة: ' + car})),
+    msg('سيارتك تسد الطريق'), msg('أضوية سيارتك مشتغلة'), msg('شباك سيارتك مفتوح'), msg('سيارتك تعرضت لضرر'),
+    own, el('button', {textContent:'إرسال رسالتي', onclick: e => own.value.trim() && notify(code, `${car}: ${own.value.trim()}`, e.target)}));
+}
+
+// صفحة صاحب السيارة
+function owner(){
+  let saved = [];
+  try{ saved = JSON.parse(localStorage.getItem('cars')) || []; }catch(e){}
+  const type = el('input', {placeholder:'نوع السيارة ولونها'}), plate = el('input', {placeholder:'رقم السيارة'});
+  const out = el('div');
+  const open = (c) => {
+    const link = location.href.split('#')[0] + '#' + c.code + '/' + encodeURIComponent(c.car);
+    const qr = el('div', {id:'qr'});
+    new QRCode(qr, {text: link, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M});
+    out.replaceChildren(card(
+      el('b', {textContent: c.car}),
+      el('p', {textContent:'انسخ هذا الرمز، وافتح ntfy واضغط + وألصقه:'}),
+      el('div', {className:'code', textContent: c.code}),
+      el('button', {textContent:'نسخ الرمز', onclick: () => navigator.clipboard.writeText(c.code)}),
+      qr,
+      el('button', {textContent:'تنزيل الباركود', onclick: () =>
+        el('a', {href: qr.querySelector('canvas').toDataURL(), download:'car-qr.png'}).click()}),
+      el('button', {textContent:'تجربة التنبيه', onclick: e => notify(c.code, 'تجربة ناجحة', e.target)})));
+  };
+  const list = el('div');
+  const draw = () => list.replaceChildren(...saved.map(c => el('button', {textContent: c.car, onclick: () => open(c)})));
+  const add = el('button', {textContent:'إنشاء باركود', onclick: () => {
+    if(!plate.value.trim()) return alert('اكتب رقم السيارة');
+    const code = 'car-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join('');
+    const c = {code, car: `${type.value} ${plate.value}`.trim()};
+    saved.push(c);
+    try{ localStorage.setItem('cars', JSON.stringify(saved)); }catch(e){}
+    draw(); open(c);
+  }});
+  app.replaceChildren(card(el('b', {textContent:'سيارة جديدة'}), type, plate, add), list, out);
+  draw();
+}
+
+function route(){
+  const [code, car] = location.hash.slice(1).split('/');
+  if(code) visitor(code, decodeURIComponent(car || '')); else owner();
+}
+window.onhashchange = route;
+route();
+</script>
+</body>
+</html>
